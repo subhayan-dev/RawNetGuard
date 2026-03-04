@@ -31,20 +31,34 @@ RawNetGuard interacts directly with the Linux kernel using **ARM64 `svc` syscall
 
 ## Quick Start
 
-Minimal example:
+Minimal example using RawNetGuard:
 
 ```cpp
-#include "raw_http_client.h"
+#include "include.h"
 
 int main()
 {
-    RawHttpClient client;
+    const char* host = "httpbin.org";
 
-    client.connect("example.com", 443);
+    // Resolve hostname
+    uint32_t ip = raw_dns_resolve(host);
 
-    std::string response = client.get("/");
+    if(!ip)
+    {
+        LOGE("DNS resolve failed");
+        return -1;
+    }
 
-    printf("%s\n", response.c_str());
+    RawHttpHeaders headers;
+
+    headers.user_agent = "RawNetGuard-Demo/1.0";
+    headers.accept = "application/json";
+
+    // Perform HTTPS GET request
+    std::string response =
+        RAW_HTTPS_GET(ip, host, "/get", &headers);
+
+    LOGI("GET Response: %s", response.c_str());
 
     return 0;
 }
@@ -54,16 +68,20 @@ int main()
 
 ## Why RawNetGuard?
 
-Most Android networking frameworks rely on libc functions like:
+Most Android networking frameworks rely on libc functions such as:
 
 - `socket`
 - `connect`
 - `send`
 - `recv`
 
-These functions can easily be intercepted or modified.
+These functions can easily be intercepted by:
 
-RawNetGuard avoids this by performing **direct kernel syscalls**, improving integrity in hostile runtime environments.
+- inline hooks
+- dynamic instrumentation frameworks
+- userland hooking libraries
+
+RawNetGuard avoids this by performing **direct kernel syscalls**, improving runtime integrity.
 
 ---
 
@@ -94,7 +112,7 @@ RawNetGuard avoids this by performing **direct kernel syscalls**, improving inte
 | TLS Support | HTTPS communication using OpenSSL |
 | Hook Detection | Detects inline hooks |
 | Caller Validation | Verifies execution context |
-| DNS Resolution | Custom resolver |
+| DNS Resolution | Custom resolver implementation |
 | Lightweight | Minimal runtime overhead |
 
 ---
@@ -152,11 +170,11 @@ Content-Type: application/json
 ### DNS Resolution
 
 ```cpp
-RawDNS dns;
+const char* host = "httpbin.org";
 
-std::string ip = dns.resolve("example.com");
+uint32_t ip = raw_dns_resolve(host);
 
-if(ip.empty())
+if(!ip)
 {
     LOGE("DNS resolution failed");
 }
@@ -167,13 +185,13 @@ if(ip.empty())
 ### HTTPS GET Request
 
 ```cpp
-RawHttpClient client;
+RawHttpHeaders headers;
 
-client.connect("example.com", 443);
+headers.user_agent = "RawNetGuard/1.0";
+headers.accept = "application/json";
 
-std::string response = client.get("/");
-
-LOGI("GET Response: %s", response.c_str());
+std::string response =
+    RAW_HTTPS_GET(ip, host, "/get", &headers);
 ```
 
 ---
@@ -181,13 +199,16 @@ LOGI("GET Response: %s", response.c_str());
 ### HTTPS POST Request
 
 ```cpp
-RawHttpClient client;
+RawHttpHeaders headers;
 
-client.connect("example.com", 443);
+headers.user_agent = "RawNetGuard/1.0";
+headers.content_type = "application/json";
 
-std::string payload = "{\"message\":\"hello\"}";
+std::string body =
+    R"({"demo":"rawnetguard"})";
 
-std::string response = client.post("/api", payload);
+std::string response =
+    RAW_HTTPS_POST(ip, host, "/post", body, &headers);
 ```
 
 ---
@@ -206,10 +227,7 @@ if(!CHECK_CALLER())
 ### Inline Hook Detection
 
 ```cpp
-if(is_inline_hooked((void*)target_function))
-{
-    LOGE("Hook detected");
-}
+DETECT_INLINE_HOOK((void*)target_function);
 ```
 
 ---
